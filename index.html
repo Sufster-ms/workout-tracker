@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Workout Tracker</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="stylesheet" href="styles.css" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<meta name="theme-color" content="#0b1220" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Workouts" />
+<link rel="apple-touch-icon" href="icon.svg" />
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Workout Tracker</h1>
+    <button id="settings-btn" aria-label="Settings">⚙</button>
+  </header>
+  <nav class="tabs">
+    <button class="tab active" data-tab="today">Today</button>
+    <button class="tab" data-tab="plan">Plan</button>
+    <button class="tab" data-tab="history">History</button>
+    <button class="tab" data-tab="progress">Progress</button>
+  </nav>
+  <main>
+    <section id="today" class="view active"></section>
+    <section id="plan" class="view"></section>
+    <section id="history" class="view"></section>
+    <section id="progress" class="view"></section>
+  </main>
+  <button class="fab" id="fab">+ Add exercise</button>
+</div>
+
+<div class="modal" id="add-modal">
+  <div class="modal-content" id="add-modal-content"></div>
+</div>
+<div class="modal" id="settings-modal">
+  <div class="modal-content" id="settings-modal-content"></div>
+</div>
+<div class="modal" id="move-modal">
+  <div class="modal-content" id="move-modal-content"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
