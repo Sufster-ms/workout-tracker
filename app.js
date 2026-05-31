@@ -13,7 +13,8 @@ const state = {
 
 let timer = { running: false, remaining: 90, intervalId: null, target: 90 };
 let modalState = { type: 'strength', sets: [{ weight: '', reps: '' }], exerciseName: '', distance: '', durationText: '', repsHint: '' };
-let moveContext = null;
+let editExerciseContext = null;
+let editDayContext = null;
 
 const BADGES = [
   { id: 'first',   icon: '🌱', name: 'First Step',   desc: 'Logged your first workout' },
@@ -171,24 +172,38 @@ function moveDay(idx, delta) {
   state.plan.splice(target, 0, d);
   save();
 }
+function pickTargetSection(dayIdx, type) {
+  const day = state.plan[dayIdx];
+  let target = type === 'cardio'
+    ? day.sections.find(s => /cardio/i.test(s.title))
+    : day.sections.find(s => !/cardio/i.test(s.title));
+  if (!target) target = day.sections[0];
+  if (!target) {
+    day.sections.push({ title: type === 'cardio' ? 'Cardio' : 'Strength', exercises: [] });
+    target = day.sections[day.sections.length - 1];
+  }
+  return target;
+}
+function addExerciseToDay(dayIdx, exercise) {
+  pickTargetSection(dayIdx, exercise.type).exercises.push(exercise);
+}
 function moveExercise(fromDay, fromSec, fromEx, toDay) {
   if (fromDay === toDay) return;
   const ex = state.plan[fromDay].sections[fromSec].exercises[fromEx];
   state.plan[fromDay].sections[fromSec].exercises.splice(fromEx, 1);
-  const dest = state.plan[toDay];
-  let target = null;
-  if (ex.type === 'cardio') {
-    target = dest.sections.find(s => /cardio/i.test(s.title));
-  } else {
-    target = dest.sections.find(s => !/cardio/i.test(s.title));
-  }
-  if (!target) target = dest.sections[0];
-  if (!target) {
-    dest.sections.push({ title: 'Moved exercises', exercises: [] });
-    target = dest.sections[dest.sections.length - 1];
-  }
-  target.exercises.push(ex);
+  addExerciseToDay(toDay, ex);
   save();
+}
+function addNewDay() {
+  const title = prompt('Name this day:', `Custom Day ${state.plan.length + 1}`);
+  if (!title || !title.trim()) return;
+  state.plan.push({
+    title: title.trim(),
+    subtitle: '',
+    sections: [{ title: 'Strength', exercises: [] }],
+  });
+  save();
+  renderPlan();
 }
 function resetPlanToDefault() {
   state.plan = JSON.parse(JSON.stringify(DEFAULT_PLAN));
@@ -655,6 +670,7 @@ function renderPlanCard(plan, dayIdx, opts) {
       <div class="day-controls">
         <button class="icon-btn" onclick="moveDayHandler(${dayIdx}, -1)" ${canUp ? '' : 'disabled'} aria-label="Move up">↑</button>
         <button class="icon-btn" onclick="moveDayHandler(${dayIdx}, 1)" ${canDown ? '' : 'disabled'} aria-label="Move down">↓</button>
+        <button class="icon-btn" onclick="openDayEditModal(${dayIdx})" aria-label="Edit day">✎</button>
       </div>`;
   }
 
@@ -669,6 +685,7 @@ function renderPlanCard(plan, dayIdx, opts) {
         <div class="rest-title">Rest Day</div>
         <div>${esc(plan.subtitle || '')}</div>
       </div>
+      ${editable ? `<button class="btn secondary" style="margin-top: 8px;" onclick="openExerciseEditModal('add', ${dayIdx})">+ Add exercise</button>` : ''}
       ${editable ? `<button class="btn secondary" style="margin-top: 8px;" onclick="startWorkoutByIdx(${dayIdx})">Mark as today</button>` : ''}
     </div>`;
   }
@@ -692,7 +709,7 @@ function renderPlanCard(plan, dayIdx, opts) {
         ? (ex.durationMin ? `${ex.durationMin} min` : 'cardio')
         : `${ex.sets} × ${ex.reps}`;
       const moveBtn = editable
-        ? `<button class="planned-ex-move" onclick="event.stopPropagation(); openMoveModal(${dayIdx}, ${secIdx}, ${exIdx})" aria-label="Move to another day">⇄</button>`
+        ? `<button class="planned-ex-move" onclick="event.stopPropagation(); openExerciseEditModal('edit', ${dayIdx}, ${secIdx}, ${exIdx})" aria-label="Edit exercise">✎</button>`
         : '';
       html += `<div class="planned-ex${isDone ? ' completed' : ''}" data-ex="${esc(JSON.stringify(ex))}" onclick="logPlanned(this)">
         <div class="planned-ex-main">
@@ -706,10 +723,13 @@ function renderPlanCard(plan, dayIdx, opts) {
     html += `</div>`;
   });
 
+  if (editable) {
+    html += `<button class="btn secondary" style="margin-top: 10px;" onclick="openExerciseEditModal('add', ${dayIdx})">+ Add exercise</button>`;
+  }
   if (isActive) {
-    html += `<button class="btn secondary" style="margin-top: 12px;" onclick="endActiveWorkoutHandler()">End workout</button>`;
+    html += `<button class="btn secondary" style="margin-top: 8px;" onclick="endActiveWorkoutHandler()">End workout</button>`;
   } else if (editable) {
-    html += `<button class="btn" style="margin-top: 12px;" onclick="startWorkoutByIdx(${dayIdx})">▶ Start workout</button>`;
+    html += `<button class="btn" style="margin-top: 8px;" onclick="startWorkoutByIdx(${dayIdx})">▶ Start workout</button>`;
   }
 
   html += `</div>`;
@@ -719,11 +739,12 @@ function renderPlanCard(plan, dayIdx, opts) {
 function renderPlan() {
   const view = document.getElementById('plan');
   const active = getActiveWorkout();
-  let html = `<p style="color: var(--muted); font-size: 12px; margin: 0 4px 12px;">Tap an exercise to log it · use ↑↓ to reorder days · use ⇄ to move an exercise to another day</p>`;
+  let html = `<p style="color: var(--muted); font-size: 12px; margin: 0 4px 12px;">Tap an exercise to log it · ↑↓ reorders days · ✎ edits a day or exercise (move, rename, delete)</p>`;
   state.plan.forEach((plan, i) => {
     const isActive = active && active.title === plan.title;
     html += renderPlanCard(plan, i, { showCompleted: isActive, isActive, editable: true });
   });
+  html += `<button class="btn secondary" style="margin-top: 8px;" onclick="addNewDay()">+ Add new day</button>`;
   html += `<button class="btn secondary" style="margin-top: 8px;" onclick="resetPlanHandler()">Reset plan to defaults</button>`;
   view.innerHTML = html;
 }
@@ -751,37 +772,228 @@ function resetPlanHandler() {
   renderPlan();
 }
 
-function openMoveModal(dayIdx, secIdx, exIdx) {
-  moveContext = { dayIdx, secIdx, exIdx };
-  const ex = state.plan[dayIdx].sections[secIdx].exercises[exIdx];
-  const content = document.getElementById('move-modal-content');
-  let html = `
+function openExerciseEditModal(mode, dayIdx, secIdx, exIdx) {
+  if (mode === 'edit') {
+    const ex = state.plan[dayIdx].sections[secIdx].exercises[exIdx];
+    editExerciseContext = {
+      mode: 'edit', dayIdx, secIdx, exIdx, targetDayIdx: dayIdx,
+      data: {
+        name: ex.name || '',
+        type: ex.type || 'strength',
+        sets: ex.sets != null ? String(ex.sets) : '',
+        reps: ex.reps != null ? String(ex.reps) : '',
+        durationMin: ex.durationMin != null ? String(ex.durationMin) : '',
+      },
+    };
+  } else {
+    editExerciseContext = {
+      mode: 'add', dayIdx,
+      data: { name: '', type: 'strength', sets: '', reps: '', durationMin: '' },
+    };
+  }
+  renderExerciseEditModal();
+  document.getElementById('exercise-edit-modal').classList.add('open');
+}
+function renderExerciseEditModal() {
+  const ctx = editExerciseContext;
+  if (!ctx) return;
+  const content = document.getElementById('exercise-edit-modal-content');
+  const isEdit = ctx.mode === 'edit';
+  const title = isEdit ? 'Edit exercise' : `Add to Day ${ctx.dayIdx + 1}`;
+  const d = ctx.data;
+
+  let typeFields;
+  if (d.type === 'strength') {
+    typeFields = `
+      <div class="field">
+        <label>Sets</label>
+        <input type="number" inputmode="numeric" min="1" id="edit-ex-sets" value="${esc(d.sets)}" placeholder="e.g. 4" />
+      </div>
+      <div class="field">
+        <label>Reps</label>
+        <input type="text" id="edit-ex-reps" value="${esc(d.reps)}" placeholder="e.g. 8-10, 12, 30 sec, 10/side" />
+      </div>
+    `;
+  } else {
+    typeFields = `
+      <div class="field">
+        <label>Duration (minutes)</label>
+        <input type="number" inputmode="numeric" min="1" id="edit-ex-duration" value="${esc(d.durationMin)}" placeholder="e.g. 20" />
+      </div>
+    `;
+  }
+
+  const moveField = isEdit && state.plan.length > 1
+    ? `<div class="field">
+        <label>Day</label>
+        <select id="edit-ex-target-day">
+          ${state.plan.map((p, i) => `<option value="${i}" ${i === ctx.targetDayIdx ? 'selected' : ''}>Day ${i+1} · ${esc(p.title)}</option>`).join('')}
+        </select>
+      </div>`
+    : '';
+
+  content.innerHTML = `
     <div class="modal-header">
-      <h2>Move exercise</h2>
-      <button class="close" onclick="closeMoveModal()">✕</button>
+      <h2>${esc(title)}</h2>
+      <button class="close" onclick="closeExerciseEditModal()">✕</button>
     </div>
-    <p style="color: var(--muted); font-size: 13px; margin: 0 0 12px;">Move <b>${esc(ex.name)}</b> to:</p>
+    <div class="field">
+      <label>Name</label>
+      <input type="text" id="edit-ex-name" value="${esc(d.name)}" placeholder="e.g. Bench Press" />
+    </div>
+    <div class="field">
+      <label>Type</label>
+      <div class="toggle-group">
+        <button class="toggle-btn ${d.type === 'strength' ? 'active' : ''}" onclick="setEditExerciseType('strength')">Strength</button>
+        <button class="toggle-btn ${d.type === 'cardio' ? 'active' : ''}" onclick="setEditExerciseType('cardio')">Cardio</button>
+      </div>
+    </div>
+    ${typeFields}
+    ${moveField}
+    <div class="edit-actions">
+      <button class="btn" onclick="saveExerciseEdit()">${isEdit ? 'Save' : 'Add'}</button>
+      ${isEdit ? `<button class="btn danger" onclick="deleteExerciseFromEdit()">Delete</button>` : ''}
+    </div>
   `;
-  state.plan.forEach((p, i) => {
-    if (i === dayIdx) return;
-    html += `<button class="move-target" onclick="confirmMove(${i})">
-      <div class="move-target-day">Day ${i + 1}</div>
-      <div class="move-target-title">${esc(p.title)}</div>
-    </button>`;
-  });
-  content.innerHTML = html;
-  document.getElementById('move-modal').classList.add('open');
 }
-function closeMoveModal() {
-  document.getElementById('move-modal').classList.remove('open');
-  moveContext = null;
+function captureExerciseEditInputs() {
+  const ctx = editExerciseContext;
+  if (!ctx) return;
+  const n = document.getElementById('edit-ex-name');
+  if (n) ctx.data.name = n.value;
+  if (ctx.data.type === 'strength') {
+    const s = document.getElementById('edit-ex-sets');
+    const r = document.getElementById('edit-ex-reps');
+    if (s) ctx.data.sets = s.value;
+    if (r) ctx.data.reps = r.value;
+  } else {
+    const du = document.getElementById('edit-ex-duration');
+    if (du) ctx.data.durationMin = du.value;
+  }
+  if (ctx.mode === 'edit') {
+    const t = document.getElementById('edit-ex-target-day');
+    if (t) {
+      const v = parseInt(t.value);
+      if (!isNaN(v) && v >= 0 && v < state.plan.length) ctx.targetDayIdx = v;
+    }
+  }
 }
-function confirmMove(toDay) {
-  if (!moveContext) return;
-  const { dayIdx, secIdx, exIdx } = moveContext;
-  moveExercise(dayIdx, secIdx, exIdx, toDay);
-  closeMoveModal();
+function setEditExerciseType(type) {
+  captureExerciseEditInputs();
+  editExerciseContext.data.type = type;
+  renderExerciseEditModal();
+}
+function saveExerciseEdit() {
+  captureExerciseEditInputs();
+  const ctx = editExerciseContext;
+  const d = ctx.data;
+  const name = (d.name || '').trim();
+  if (!name) { alert('Enter an exercise name'); return; }
+  const exercise = { name, type: d.type };
+  if (d.type === 'strength') {
+    const setsN = parseInt(d.sets);
+    if (!isNaN(setsN) && setsN > 0) exercise.sets = setsN;
+    const repsStr = (d.reps || '').trim();
+    if (repsStr) exercise.reps = repsStr;
+  } else {
+    const durN = parseInt(d.durationMin);
+    if (!isNaN(durN) && durN > 0) exercise.durationMin = durN;
+  }
+
+  if (ctx.mode === 'add') {
+    addExerciseToDay(ctx.dayIdx, exercise);
+  } else {
+    state.plan[ctx.dayIdx].sections[ctx.secIdx].exercises[ctx.exIdx] = exercise;
+    if (ctx.targetDayIdx !== ctx.dayIdx) {
+      state.plan[ctx.dayIdx].sections[ctx.secIdx].exercises.splice(ctx.exIdx, 1);
+      addExerciseToDay(ctx.targetDayIdx, exercise);
+    }
+  }
+  save();
+  closeExerciseEditModal();
   renderPlan();
+}
+function deleteExerciseFromEdit() {
+  const ctx = editExerciseContext;
+  if (!ctx || ctx.mode !== 'edit') return;
+  const ex = state.plan[ctx.dayIdx].sections[ctx.secIdx].exercises[ctx.exIdx];
+  if (!confirm(`Delete "${ex.name}" from this day?`)) return;
+  state.plan[ctx.dayIdx].sections[ctx.secIdx].exercises.splice(ctx.exIdx, 1);
+  save();
+  closeExerciseEditModal();
+  renderPlan();
+}
+function closeExerciseEditModal() {
+  document.getElementById('exercise-edit-modal').classList.remove('open');
+  editExerciseContext = null;
+}
+
+function openDayEditModal(dayIdx) {
+  const day = state.plan[dayIdx];
+  editDayContext = {
+    dayIdx,
+    data: { title: day.title || '', subtitle: day.subtitle || '' },
+  };
+  renderDayEditModal();
+  document.getElementById('day-edit-modal').classList.add('open');
+}
+function renderDayEditModal() {
+  const ctx = editDayContext;
+  if (!ctx) return;
+  const content = document.getElementById('day-edit-modal-content');
+  content.innerHTML = `
+    <div class="modal-header">
+      <h2>Edit Day ${ctx.dayIdx + 1}</h2>
+      <button class="close" onclick="closeDayEditModal()">✕</button>
+    </div>
+    <div class="field">
+      <label>Title</label>
+      <input type="text" id="edit-day-title" value="${esc(ctx.data.title)}" placeholder="e.g. Full Upper" />
+    </div>
+    <div class="field">
+      <label>Subtitle (optional)</label>
+      <input type="text" id="edit-day-subtitle" value="${esc(ctx.data.subtitle)}" placeholder="e.g. Strength + Circuit" />
+    </div>
+    <div class="edit-actions">
+      <button class="btn" onclick="saveDayEdit()">Save</button>
+      <button class="btn danger" onclick="deleteDayFromEdit()">Delete day</button>
+    </div>
+  `;
+}
+function saveDayEdit() {
+  const ctx = editDayContext;
+  if (!ctx) return;
+  const title = document.getElementById('edit-day-title').value.trim();
+  const subtitle = document.getElementById('edit-day-subtitle').value.trim();
+  if (!title) { alert('Enter a day title'); return; }
+  const day = state.plan[ctx.dayIdx];
+  if (state.activeWorkout && state.activeWorkout.title === day.title) {
+    state.activeWorkout.title = title;
+  }
+  day.title = title;
+  day.subtitle = subtitle;
+  save();
+  closeDayEditModal();
+  renderPlan();
+}
+function deleteDayFromEdit() {
+  const ctx = editDayContext;
+  if (!ctx) return;
+  const day = state.plan[ctx.dayIdx];
+  const exCount = day.sections.reduce((s, sec) => s + sec.exercises.length, 0);
+  const msg = exCount > 0
+    ? `Delete Day ${ctx.dayIdx + 1} (${day.title}) and its ${exCount} exercise(s)? This cannot be undone.`
+    : `Delete Day ${ctx.dayIdx + 1} (${day.title})?`;
+  if (!confirm(msg)) return;
+  if (state.activeWorkout && state.activeWorkout.title === day.title) state.activeWorkout = null;
+  state.plan.splice(ctx.dayIdx, 1);
+  save();
+  closeDayEditModal();
+  renderPlan();
+}
+function closeDayEditModal() {
+  document.getElementById('day-edit-modal').classList.remove('open');
+  editDayContext = null;
 }
 
 function renderExerciseCard(e) {
