@@ -568,6 +568,90 @@ label {
 .edit-actions .btn { flex: 1; min-width: 120px; }
 .edit-actions .btn.danger { flex: 0 1 auto; }
 
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.profile-chip {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile-chip:hover { border-color: var(--accent); color: var(--accent); }
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  gap: 10px;
+}
+.week-nav .icon-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  width: 32px; height: 32px;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.week-nav .icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.week-nav-center { flex: 1; text-align: center; }
+.week-nav-num { font-size: 14px; font-weight: 700; }
+.week-nav-label { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.week-notes {
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.program-banner {
+  background: linear-gradient(135deg, rgba(34,211,238,0.12), rgba(74,222,128,0.06));
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.program-banner .program-week {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.program-banner .program-phase {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.planned-ex-home {
+  font-size: 11px;
+  color: var(--accent);
+  margin-top: 3px;
+  opacity: 0.75;
+}
+
 .stats-strip {
   display: flex;
   justify-content: space-between;

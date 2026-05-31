@@ -17,7 +17,10 @@
 <div class="app">
   <header>
     <h1>Workout Tracker</h1>
-    <button id="settings-btn" aria-label="Settings">⚙</button>
+    <div class="header-right">
+      <button id="profile-chip" class="profile-chip" aria-label="Switch profile">👤</button>
+      <button id="settings-btn" aria-label="Settings">⚙</button>
+    </div>
   </header>
   <nav class="tabs">
     <button class="tab active" data-tab="today">Today</button>
@@ -45,6 +48,9 @@
 </div>
 <div class="modal" id="day-edit-modal">
   <div class="modal-content" id="day-edit-modal-content"></div>
+</div>
+<div class="modal" id="profile-modal">
+  <div class="modal-content" id="profile-modal-content"></div>
 </div>
 
 <script src="app.js"></script>

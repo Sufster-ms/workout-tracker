@@ -1,12 +1,28 @@
-const STORAGE_KEY = 'workout_tracker_v1';
+const STORAGE_KEY_LEGACY = 'workout_tracker_v1';
+const META_KEY = 'workout_tracker_meta';
+function profileStorageKey(profileId) { return 'workout_tracker_v1__' + profileId; }
+function getMeta() {
+  try {
+    const raw = localStorage.getItem(META_KEY);
+    if (raw) {
+      const m = JSON.parse(raw);
+      if (m && Array.isArray(m.profiles) && m.profiles.length > 0 && m.current) return m;
+    }
+  } catch {}
+  return { current: 'me', profiles: [{ id: 'me', name: 'Me' }] };
+}
+function saveMeta(m) { localStorage.setItem(META_KEY, JSON.stringify(m)); }
+function currentStorageKey() { return profileStorageKey(getMeta().current); }
 const KG_TO_LBS = 2.20462262;
 const KM_TO_MI  = 0.621371192;
 
 const state = {
   units: 'metric',
   entries: [],
-  plan: null,
-  activeWorkout: null,
+  program: null,
+  currentWeek: 1,
+  plan: null,             // view-alias bound to program[currentWeek-1].days; not persisted
+  activeWorkout: null,    // { weekNum, dayIdx, date }
   unlockedBadges: {},
   weeklyGoal: 4,
 };
@@ -28,124 +44,267 @@ const BADGES = [
   { id: 'logs100', icon: '🎯', name: 'Centurion',    desc: 'Logged 100 workout days' },
 ];
 
-const DEFAULT_PLAN = [
-  {
-    day: 1, dow: 1, title: 'Full Upper', subtitle: 'Strength + Circuit',
-    sections: [
-      { title: 'Strength', meta: '4 sets · 60–90s rest', exercises: [
-        { name: 'Dumbbell Bench Press',    type: 'strength', sets: 4, reps: '8-10' },
-        { name: 'Lat Pulldown',            type: 'strength', sets: 4, reps: '10-12' },
-        { name: 'Seated Arnold Press',     type: 'strength', sets: 4, reps: '8-10' },
-        { name: 'Seated Cable Row',        type: 'strength', sets: 4, reps: '10-12' },
-        { name: 'Cable Triceps Pushdowns', type: 'strength', sets: 4, reps: '12' },
-        { name: 'Dumbbell Hammer Curls',   type: 'strength', sets: 4, reps: '12' },
-      ]},
-      { title: 'Finisher Circuit', meta: '3 rounds · minimal rest', exercises: [
-        { name: 'Pushups',           type: 'strength', sets: 3, reps: '12' },
-        { name: 'Renegade Rows',     type: 'strength', sets: 3, reps: '10/side' },
-        { name: 'Mountain Climbers', type: 'strength', sets: 3, reps: '30' },
-      ]},
-    ],
-  },
-  {
-    day: 2, dow: 2, title: 'Core + Cardio',
-    sections: [
-      { title: 'Cardio', exercises: [
-        { name: 'Run/Walk Intervals (2/2 × 4)', type: 'cardio', durationMin: 16 },
-        { name: 'Incline Walk',                  type: 'cardio', durationMin: 20 },
-      ]},
-      { title: 'Core Circuit', meta: '3 rounds', exercises: [
-        { name: 'Weighted Dead Bugs', type: 'strength', sets: 3, reps: '10/side' },
-        { name: 'Russian Twists',     type: 'strength', sets: 3, reps: '20' },
-        { name: 'Plank',              type: 'strength', sets: 3, reps: '45 sec' },
-        { name: 'Bicycle Crunches',   type: 'strength', sets: 3, reps: '20' },
-        { name: 'Farmer Carry',       type: 'strength', sets: 3, reps: '20m' },
-      ]},
-    ],
-  },
-  {
-    day: 3, dow: 3, title: 'Lower Body', subtitle: 'Strength + Circuit',
-    sections: [
-      { title: 'Strength', meta: '4 sets · 60–90s rest', exercises: [
-        { name: 'Goblet Squats',      type: 'strength', sets: 4, reps: '10-12' },
-        { name: 'Romanian Deadlifts', type: 'strength', sets: 4, reps: '10' },
-        { name: 'Walking Lunges',     type: 'strength', sets: 4, reps: '10/leg' },
-        { name: 'Calf Raises',        type: 'strength', sets: 4, reps: '15-20' },
-        { name: 'Hip Thrusts',        type: 'strength', sets: 4, reps: '12' },
-        { name: 'One Leg Body Lift',  type: 'strength', sets: 4, reps: '10' },
-      ]},
-      { title: 'Finisher Circuit', meta: '3 rounds', exercises: [
-        { name: 'Jump Squats',     type: 'strength', sets: 3, reps: '10' },
-        { name: 'Dumbbell Swings', type: 'strength', sets: 3, reps: '12' },
-        { name: 'Burpees',         type: 'strength', sets: 3, reps: '8' },
-      ]},
-    ],
-  },
-  {
-    day: 4, dow: 4, title: 'Core + Cardio',
-    sections: [
-      { title: 'Cardio · pick one', exercises: [
-        { name: 'Steady Incline Walk',                          type: 'cardio', durationMin: 35 },
-        { name: 'Sprint Intervals (30s fast / 30s slow × 10)',  type: 'cardio', durationMin: 10 },
-      ]},
-      { title: 'Core Burn', meta: '3 rounds', exercises: [
-        { name: 'Hollow Hold',       type: 'strength', sets: 3, reps: '30 sec' },
-        { name: 'Side Plank',        type: 'strength', sets: 3, reps: '30 sec/side' },
-        { name: 'Toe Touches',       type: 'strength', sets: 3, reps: '15' },
-        { name: 'Plank-to-Rotation', type: 'strength', sets: 3, reps: '10/side' },
-        { name: 'Flutter Kicks',     type: 'strength', sets: 3, reps: '20' },
-      ]},
-    ],
-  },
-  {
-    day: 5, dow: 5, title: 'Full Body',
-    sections: [
-      { title: '1 · Heavy Hinge', meta: '90–120s rest', exercises: [
-        { name: 'Barbell Deadlift',         type: 'strength', sets: 4, reps: '5-6' },
-        { name: 'Romanian Deadlift (alt)',  type: 'strength', sets: 4, reps: '8' },
-      ]},
-      { title: '2 · Explosive Lift', exercises: [
-        { name: 'Dumbbell Snatch', type: 'strength', sets: 4, reps: '6-8/side' },
-      ]},
-      { title: '3 · Push', exercises: [
-        { name: 'Dumbbell Thrusters', type: 'strength', sets: 3, reps: '8-10' },
-      ]},
-      { title: '4 · Pull', exercises: [
-        { name: 'Bent-Over Rows', type: 'strength', sets: 3, reps: '8-10' },
-      ]},
-      { title: '5 · Core Rotation', exercises: [
-        { name: 'Cable Woodchoppers',          type: 'strength', sets: 3, reps: '12/side' },
-        { name: 'Single-Arm Farmer Carry (alt)', type: 'strength', sets: 3, reps: '20-30m' },
-      ]},
-      { title: '6 · Metabolic Finisher', meta: '3 rounds', exercises: [
-        { name: 'Kettlebell Swings', type: 'strength', sets: 3, reps: '10' },
-        { name: 'Burpees',           type: 'strength', sets: 3, reps: '8' },
-        { name: 'Sit-ups',           type: 'strength', sets: 3, reps: '15' },
-        { name: 'Mountain Climbers', type: 'strength', sets: 3, reps: '20' },
-      ]},
-    ],
-  },
-  {
-    day: 6, dow: 6, title: 'Core + Conditioning',
-    sections: [
-      { title: 'Conditioning', meta: '4 rounds', exercises: [
-        { name: 'Skater Jumps',      type: 'strength', sets: 4, reps: '15/side' },
-        { name: 'Mountain Climbers', type: 'strength', sets: 4, reps: '30' },
-        { name: 'Burpees',           type: 'strength', sets: 4, reps: '8' },
-        { name: 'Jump Rope',         type: 'strength', sets: 4, reps: '1 min' },
-      ]},
-      { title: 'Core Finisher', meta: '3 rounds', exercises: [
-        { name: 'Weighted Leg Raises',       type: 'strength', sets: 3, reps: '10' },
-        { name: 'Seated Oblique Side Bends', type: 'strength', sets: 3, reps: '15/side' },
-        { name: 'Plank',                     type: 'strength', sets: 3, reps: '1 min' },
-      ]},
-    ],
-  },
-  {
-    day: 7, dow: 7, title: 'Rest', subtitle: 'Light walk, mobility, stretching only.',
-    sections: [],
-  },
+// Shared day templates (deep-cloned per week when seeded into state.program)
+const WALK_DAY = {
+  title: 'Walk + Jog', subtitle: 'Zone 2 cardio',
+  sections: [{ title: 'Cardio', exercises: [
+    { name: 'Warm-up walk', type: 'cardio', durationMin: 5, homeAlternative: 'Same' },
+    { name: 'Incline walk (4 km/h · incline 8-10)', type: 'cardio', durationMin: 25, homeAlternative: 'Outdoor walk on hilly terrain · brisk pace' },
+    { name: 'Run/walk finisher (2 min run · 2 min walk)', type: 'cardio', durationMin: 4, homeAlternative: 'Same · outdoor or treadmill' },
+  ]}]
+};
+
+const METCON_DAY = {
+  title: 'Metcon Circuit', subtitle: 'Conditioning · replaces VO2 day',
+  sections: [{ title: 'Circuit', exercises: [
+    { name: 'Mountain Climbers', type: 'strength', sets: 4, reps: '20', homeAlternative: 'Same' },
+    { name: 'Burpees', type: 'strength', sets: 4, reps: '6', homeAlternative: 'Same' },
+    { name: 'Plank', type: 'strength', sets: 3, reps: '1 min', homeAlternative: 'Same' },
+    { name: 'Sit-ups', type: 'strength', sets: 4, reps: '15', homeAlternative: 'Same' },
+    { name: 'Kettlebell Swings', type: 'strength', sets: 4, reps: '15', homeAlternative: 'Dumbbell swings (single dumbbell, both hands)' },
+    { name: 'Toe Touches', type: 'strength', sets: 4, reps: '10', homeAlternative: 'Same' },
+    { name: '1-Mile Run (as fast as possible)', type: 'cardio', durationMin: 10, homeAlternative: 'Run outdoors or treadmill — push the pace' },
+  ]}]
+};
+
+const REST_DAY = { title: 'Rest', subtitle: 'Light walk · mobility · stretching only', sections: [] };
+
+// Phase 1 · Foundation (Weeks 1-2): RPE 7, learn movements, 3 sets
+const LOWER_W1_2 = { title: 'Lower Body', subtitle: 'Foundation · RPE 7',
+  sections: [{ title: 'Strength', meta: '60-90s rest · 2-3 min on compounds', exercises: [
+    { name: 'Barbell Back Squat', type: 'strength', sets: 3, reps: '8 @ RPE 7', homeAlternative: 'Goblet squat with kettlebell or dumbbell' },
+    { name: 'Romanian Deadlift', type: 'strength', sets: 3, reps: '10 @ RPE 7', homeAlternative: 'Single-leg RDL with dumbbell or kettlebell' },
+    { name: 'Bulgarian Split Squat', type: 'strength', sets: 3, reps: '8 each leg', homeAlternative: 'Same with dumbbells (rear foot elevated on couch)' },
+    { name: 'Leg Curl', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Nordic curl (bodyweight) or stability ball curl' },
+    { name: 'Farmer Carry', type: 'strength', sets: 3, reps: '30m', homeAlternative: 'Same with dumbbells or kettlebells' },
+    { name: 'Dead Hang', type: 'strength', sets: 3, reps: 'max hold', homeAlternative: 'Pull-up bar, tree branch, or park bars' },
+  ]}]
+};
+const UPPER_W1_2 = { title: 'Upper Body', subtitle: 'Foundation · RPE 7',
+  sections: [{ title: 'Strength', meta: '60-90s rest · 2-3 min on compounds', exercises: [
+    { name: 'Barbell Bench Press', type: 'strength', sets: 3, reps: '8 @ RPE 7', homeAlternative: 'Push-ups (weighted vest) or dumbbell floor press' },
+    { name: 'Barbell Bent-Over Row', type: 'strength', sets: 3, reps: '8 @ RPE 7', homeAlternative: 'Dumbbell row · single-arm · bench-supported' },
+    { name: 'Overhead Press', type: 'strength', sets: 3, reps: '10 @ RPE 7', homeAlternative: 'Dumbbell or kettlebell press · standing' },
+    { name: 'Lat Pulldown', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Pull-ups or band-assisted pull-ups' },
+    { name: 'Face Pulls', type: 'strength', sets: 3, reps: '15', homeAlternative: 'Band pull-aparts' },
+    { name: 'Dead Hang', type: 'strength', sets: 3, reps: 'max hold', homeAlternative: 'Pull-up bar, tree branch, or park bars' },
+  ]}]
+};
+const FULL_W1_2 = { title: 'Full Body', subtitle: 'Foundation · compounds + balance',
+  sections: [{ title: 'Strength', meta: '60-90s rest', exercises: [
+    { name: 'Goblet Squat', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Same (kettlebell or dumbbell)' },
+    { name: 'Dumbbell Bench Press', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Push-ups or floor press' },
+    { name: 'Single-Arm Dumbbell Row', type: 'strength', sets: 3, reps: '10 each', homeAlternative: 'Same' },
+    { name: 'Hip Thrust', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Glute bridge (single-leg for progression)' },
+    { name: 'Single-Leg Balance', type: 'strength', sets: 3, reps: '30s each leg', homeAlternative: 'Same · eyes closed for progression' },
+    { name: 'Turkish Get-Up', type: 'strength', sets: 3, reps: '3 each side', homeAlternative: 'Same · use any weight (dumbbell, kettlebell, water bottle)' },
+  ]}]
+};
+
+// Phase 1 · Foundation (Weeks 3-4): more volume, 4 sets · Week 4 is deload (-40% weight)
+const LOWER_W3_4 = { title: 'Lower Body', subtitle: 'Foundation · increased volume · RPE 7',
+  sections: [{ title: 'Strength', meta: '60-90s rest · 2-3 min on compounds', exercises: [
+    { name: 'Barbell Back Squat', type: 'strength', sets: 4, reps: '8 @ RPE 7', homeAlternative: 'Goblet squat with kettlebell or dumbbell' },
+    { name: 'Romanian Deadlift', type: 'strength', sets: 4, reps: '8 @ RPE 7', homeAlternative: 'Single-leg RDL with dumbbell or kettlebell' },
+    { name: 'Bulgarian Split Squat', type: 'strength', sets: 3, reps: '10 each leg', homeAlternative: 'Same with dumbbells' },
+    { name: 'Leg Curl', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Nordic curl or stability ball curl' },
+    { name: 'Farmer Carry (heavier)', type: 'strength', sets: 4, reps: '30m', homeAlternative: 'Heavier dumbbells/kettlebells' },
+    { name: 'Dead Hang', type: 'strength', sets: 4, reps: 'max hold', homeAlternative: 'Pull-up bar, tree branch, or park bars' },
+  ]}]
+};
+const UPPER_W3_4 = { title: 'Upper Body', subtitle: 'Foundation · increased volume · RPE 7',
+  sections: [{ title: 'Strength', meta: '60-90s rest · 2-3 min on compounds', exercises: [
+    { name: 'Barbell Bench Press', type: 'strength', sets: 4, reps: '8 @ RPE 7', homeAlternative: 'Push-ups (weighted vest) or dumbbell floor press' },
+    { name: 'Barbell Bent-Over Row', type: 'strength', sets: 4, reps: '8 @ RPE 7', homeAlternative: 'Dumbbell row · single-arm · bench-supported' },
+    { name: 'Overhead Press', type: 'strength', sets: 3, reps: '10 @ RPE 7', homeAlternative: 'Dumbbell or kettlebell press · standing' },
+    { name: 'Lat Pulldown', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Pull-ups or band-assisted pull-ups' },
+    { name: 'Face Pulls', type: 'strength', sets: 3, reps: '15', homeAlternative: 'Band pull-aparts' },
+    { name: 'Plate Pinch', type: 'strength', sets: 3, reps: '20s each hand', homeAlternative: 'Pinch a heavy book or two stacked plates between fingers' },
+  ]}]
+};
+const FULL_W3_4 = { title: 'Full Body', subtitle: 'Foundation · variation',
+  sections: [{ title: 'Strength', meta: '60-90s rest', exercises: [
+    { name: 'Front Squat or Goblet Squat', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Goblet squat with kettlebell' },
+    { name: 'Incline Dumbbell Press', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Decline push-ups (feet elevated) or floor press at angle' },
+    { name: 'Cable Row', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Resistance band row · seated or standing' },
+    { name: 'Glute Bridge', type: 'strength', sets: 3, reps: '15', homeAlternative: 'Same · single-leg for progression' },
+    { name: 'Single-Leg Balance (eyes closed)', type: 'strength', sets: 3, reps: 'max each leg', homeAlternative: 'Same' },
+    { name: 'Dead Hang', type: 'strength', sets: 3, reps: 'max hold', homeAlternative: 'Pull-up bar, tree branch, or park bars' },
+  ]}]
+};
+
+// Phase 2 · Build (Weeks 5-6): RPE 8, lower reps, heavier
+const LOWER_W5_6 = { title: 'Lower Body', subtitle: 'Build · RPE 8',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Barbell Back Squat', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Goblet squat with kettlebell or dumbbell' },
+    { name: 'Conventional Deadlift', type: 'strength', sets: 4, reps: '5 @ RPE 8', homeAlternative: 'Single-leg RDL with heavy dumbbell' },
+    { name: 'Walking Lunges (weighted)', type: 'strength', sets: 3, reps: '10 each leg', homeAlternative: 'Same with dumbbells' },
+    { name: 'Nordic Curl', type: 'strength', sets: 3, reps: '6', homeAlternative: 'Same (anchor feet under couch)' },
+    { name: 'Farmer Carry (heavy)', type: 'strength', sets: 4, reps: '40m', homeAlternative: 'Heavy dumbbells/kettlebells' },
+    { name: 'Dead Hang', type: 'strength', sets: 4, reps: 'max hold', homeAlternative: 'Pull-up bar, tree branch, or park bars' },
+  ]}]
+};
+const UPPER_W5_6 = { title: 'Upper Body', subtitle: 'Build · RPE 8',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Barbell Bench Press', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Push-ups (weighted vest) or dumbbell floor press' },
+    { name: 'Weighted Pull-ups', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Pull-ups with backpack, or band-assisted, or lat pulldown' },
+    { name: 'Standing Overhead Press', type: 'strength', sets: 4, reps: '8 @ RPE 8', homeAlternative: 'Dumbbell or kettlebell press · standing' },
+    { name: 'Dumbbell Row', type: 'strength', sets: 3, reps: '10 each', homeAlternative: 'Same' },
+    { name: 'Face Pulls', type: 'strength', sets: 3, reps: '15', homeAlternative: 'Band pull-aparts' },
+    { name: 'Towel Hang', type: 'strength', sets: 3, reps: 'max hold', homeAlternative: 'Towel draped over pull-up bar or sturdy branch' },
+  ]}]
+};
+const FULL_W5_6 = { title: 'Full Body', subtitle: 'Build · compounds + skill',
+  sections: [{ title: 'Strength', meta: '60-90s rest', exercises: [
+    { name: 'Trap Bar Deadlift', type: 'strength', sets: 3, reps: '8 @ RPE 7', homeAlternative: 'Single-leg RDL with heavy dumbbells' },
+    { name: 'Dumbbell Bench Press', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Push-ups or floor press' },
+    { name: 'Single-Arm Row', type: 'strength', sets: 3, reps: '10 each', homeAlternative: 'Same' },
+    { name: 'Hip Thrust (heavy)', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Glute bridge · single-leg for progression' },
+    { name: 'Turkish Get-Up', type: 'strength', sets: 3, reps: '3 each (moderate weight)', homeAlternative: 'Same' },
+    { name: 'Single-Leg Balance Circuit', type: 'strength', sets: 3, reps: '30s each surface (floor, pillow, cushion)', homeAlternative: 'Same · use household surfaces' },
+  ]}]
+};
+
+// Phase 2 · Build (Weeks 7-8): peak volume · Week 8 is deload + retest
+const LOWER_W7_8 = { title: 'Lower Body', subtitle: 'Build · peak volume',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Barbell Back Squat', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Goblet squat with kettlebell' },
+    { name: 'Romanian Deadlift', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Single-leg RDL with dumbbell or kettlebell' },
+    { name: 'Leg Press (or Bulgarian Split Squat)', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Bulgarian split squat with dumbbells' },
+    { name: 'Leg Curl', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Nordic curl or stability ball curl' },
+    { name: 'Farmer Carry (target: bodyweight total)', type: 'strength', sets: 4, reps: '40m', homeAlternative: 'Heavy dumbbells/kettlebells · combined ≈ bodyweight' },
+    { name: 'Weighted Dead Hang', type: 'strength', sets: 3, reps: 'max', homeAlternative: 'Dead hang with weighted vest or loaded backpack' },
+  ]}]
+};
+const UPPER_W7_8 = { title: 'Upper Body', subtitle: 'Build · peak volume',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Barbell Bench Press', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Push-ups (weighted vest) or dumbbell floor press' },
+    { name: 'Weighted Pull-ups', type: 'strength', sets: 4, reps: '5 @ RPE 8', homeAlternative: 'Pull-ups with backpack, or band-assisted' },
+    { name: 'Push Press', type: 'strength', sets: 3, reps: '8 @ RPE 8', homeAlternative: 'Dumbbell push press · standing · use leg drive' },
+    { name: 'Cable Row', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Resistance band row · seated or standing' },
+    { name: 'Lateral Raises', type: 'strength', sets: 3, reps: '15', homeAlternative: 'Same with light dumbbells' },
+    { name: 'Dead Hang', type: 'strength', sets: 4, reps: 'max hold', homeAlternative: 'Pull-up bar, tree branch, or park bars' },
+  ]}]
+};
+const FULL_W7 = FULL_W5_6; // Week 7 reuses Week 5-6 Friday pattern
+const FULL_W8_RETEST = { title: 'Full Body · Retest', subtitle: 'Deload · retest 4 markers, then light circuit',
+  sections: [
+    { title: '1. Retest (before workout)', meta: 'Record results · compare to baseline', exercises: [
+      { name: 'Grip strength test', type: 'strength', sets: 1, reps: 'max', homeAlternative: 'Hand grip dynamometer or hold a heavy dumbbell to failure' },
+      { name: 'Dead hang test', type: 'strength', sets: 1, reps: 'max time', homeAlternative: 'Pull-up bar or tree branch' },
+      { name: 'Sit-rise test (SRT)', type: 'strength', sets: 1, reps: 'score 0-10', homeAlternative: 'Same · sit and rise from floor without hand/knee support' },
+      { name: 'Single-leg balance test', type: 'strength', sets: 1, reps: 'max time each', homeAlternative: 'Same · eyes closed' },
+    ]},
+    { title: '2. Light circuit', meta: '3 rounds · RPE 6 · recovery focus', exercises: [
+      { name: 'Goblet Squat', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Same' },
+      { name: 'Push-ups', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Same' },
+      { name: 'Rows', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Dumbbell rows or band rows' },
+      { name: 'Glute Bridge', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Same' },
+    ]},
+  ],
+};
+
+// Phase 3 · Peak (Weeks 9-10): RPE 8-9, chase PRs
+const LOWER_W9_10 = { title: 'Lower Body', subtitle: 'Peak · RPE 8-9',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Barbell Back Squat', type: 'strength', sets: 5, reps: '5 @ RPE 8-9', homeAlternative: 'Goblet squat with kettlebell or dumbbell' },
+    { name: 'Conventional Deadlift', type: 'strength', sets: 4, reps: '4 @ RPE 9', homeAlternative: 'Single-leg RDL with heavy dumbbells' },
+    { name: 'Bulgarian Split Squat (heavy)', type: 'strength', sets: 3, reps: '8 each', homeAlternative: 'Same with heavy dumbbells' },
+    { name: 'Nordic Curl', type: 'strength', sets: 3, reps: '8', homeAlternative: 'Same' },
+    { name: 'Heavy Farmer Carry', type: 'strength', sets: 3, reps: '50m', homeAlternative: 'Heaviest dumbbells/kettlebells available' },
+    { name: 'Weighted Dead Hang', type: 'strength', sets: 3, reps: 'max', homeAlternative: 'Dead hang with weighted vest or loaded backpack' },
+  ]}]
+};
+const UPPER_W9_10 = { title: 'Upper Body', subtitle: 'Peak · RPE 8-9',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Barbell Bench Press', type: 'strength', sets: 5, reps: '5 @ RPE 8-9', homeAlternative: 'Push-ups (weighted vest) or dumbbell floor press' },
+    { name: 'Weighted Pull-ups', type: 'strength', sets: 5, reps: '4 @ RPE 8-9', homeAlternative: 'Pull-ups with heavy backpack' },
+    { name: 'Strict Overhead Press', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Dumbbell strict press · standing · no leg drive' },
+    { name: 'Pendlay Row', type: 'strength', sets: 4, reps: '6 @ RPE 8', homeAlternative: 'Dumbbell row · single-arm · full reset each rep' },
+    { name: 'Face Pulls', type: 'strength', sets: 3, reps: '15', homeAlternative: 'Band pull-aparts' },
+    { name: 'Towel Hang', type: 'strength', sets: 4, reps: 'max', homeAlternative: 'Towel draped over pull-up bar' },
+  ]}]
+};
+const FULL_W9_10 = { title: 'Full Body', subtitle: 'Peak · compounds',
+  sections: [{ title: 'Strength', meta: '60-90s rest', exercises: [
+    { name: 'Trap Bar Deadlift', type: 'strength', sets: 4, reps: '5 @ RPE 8', homeAlternative: 'Single-leg RDL with heavy dumbbells' },
+    { name: 'Incline Dumbbell Press', type: 'strength', sets: 4, reps: '8', homeAlternative: 'Decline push-ups or floor press at angle' },
+    { name: 'Single-Arm Row', type: 'strength', sets: 4, reps: '8 each', homeAlternative: 'Same' },
+    { name: 'Hip Thrust (heavy)', type: 'strength', sets: 4, reps: '10', homeAlternative: 'Glute bridge · single-leg or weighted' },
+    { name: 'Turkish Get-Up (heavy)', type: 'strength', sets: 3, reps: '3 each', homeAlternative: 'Same · heavier weight' },
+    { name: 'Balance · eyes closed', type: 'strength', sets: 3, reps: 'max each leg', homeAlternative: 'Same' },
+  ]}]
+};
+
+// Phase 3 · Peak (Weeks 11-12): final push · Week 12 is deload + final retest
+const LOWER_W11_12 = { title: 'Lower Body', subtitle: 'Peak · RPE 9 · PR attempts',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Barbell Back Squat', type: 'strength', sets: 5, reps: '5 @ RPE 9', homeAlternative: 'Goblet squat with kettlebell' },
+    { name: 'Deadlift (heaviest of program)', type: 'strength', sets: 3, reps: '3 @ RPE 9', homeAlternative: 'Single-leg RDL with heaviest dumbbells' },
+    { name: 'Walking Lunges (heavy)', type: 'strength', sets: 3, reps: '10 each', homeAlternative: 'Same with heavy dumbbells' },
+    { name: 'Leg Curl', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Nordic curl' },
+    { name: 'Farmer Carry (PR attempt)', type: 'strength', sets: 3, reps: '50m', homeAlternative: 'Heaviest dumbbells/kettlebells' },
+    { name: 'Dead Hang (PR attempt)', type: 'strength', sets: 1, reps: 'max', homeAlternative: 'Pull-up bar or sturdy branch' },
+  ]}]
+};
+const UPPER_W11_12 = { title: 'Upper Body', subtitle: 'Peak · RPE 9 · PR attempts',
+  sections: [{ title: 'Strength', meta: '2-3 min rest on compounds', exercises: [
+    { name: 'Bench Press', type: 'strength', sets: 5, reps: '5 @ RPE 9', homeAlternative: 'Push-ups (weighted vest) or dumbbell floor press' },
+    { name: 'Weighted Pull-ups', type: 'strength', sets: 4, reps: '4 @ RPE 9', homeAlternative: 'Pull-ups with heavy backpack' },
+    { name: 'Overhead Press', type: 'strength', sets: 4, reps: '5 @ RPE 9', homeAlternative: 'Dumbbell strict press · standing' },
+    { name: 'Row variation', type: 'strength', sets: 4, reps: '6', homeAlternative: 'Dumbbell row · single-arm · bench-supported' },
+    { name: 'Dead Hang (PR attempt)', type: 'strength', sets: 1, reps: 'max', homeAlternative: 'Pull-up bar' },
+    { name: 'Plate Pinch', type: 'strength', sets: 3, reps: 'max hold', homeAlternative: 'Pinch heavy book or weight plate' },
+  ]}]
+};
+const FULL_W11 = FULL_W9_10; // Week 11 reuses Week 9-10 Friday pattern
+const FULL_W12_RETEST = { title: 'Full Body · Final Retest', subtitle: 'Week 12 · final retest + celebratory',
+  sections: [
+    { title: '1. Final retest', meta: 'All 4 markers · compare to baseline + week 8', exercises: [
+      { name: 'Grip strength test', type: 'strength', sets: 1, reps: 'max', homeAlternative: 'Hand grip dynamometer or hold heavy dumbbell to failure' },
+      { name: 'Dead hang test', type: 'strength', sets: 1, reps: 'max time', homeAlternative: 'Pull-up bar or tree branch' },
+      { name: 'Sit-rise test (SRT)', type: 'strength', sets: 1, reps: 'score 0-10', homeAlternative: 'Same' },
+      { name: 'Single-leg balance test', type: 'strength', sets: 1, reps: 'max time each', homeAlternative: 'Same · eyes closed' },
+    ]},
+    { title: '2. Celebratory workout', meta: 'Light · set next 12-week targets', exercises: [
+      { name: 'Goblet Squat', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Same' },
+      { name: 'Push-ups', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Same' },
+      { name: 'Rows', type: 'strength', sets: 3, reps: '10', homeAlternative: 'Dumbbell rows or band rows' },
+      { name: 'Plank', type: 'strength', sets: 3, reps: '1 min', homeAlternative: 'Same' },
+    ]},
+  ],
+};
+
+// The 12-week program assembled. Each week has a 7-day structure:
+// Mon=Lower · Tue=Walk · Wed=Upper · Thu=Metcon · Fri=Full · Sat=Walk · Sun=Rest
+const LONGEVITY_PROGRAM = [
+  { label: 'Phase 1 · Foundation', notes: 'Learn the movements · RPE 7 · 3 sets', deload: false,
+    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, WALK_DAY, REST_DAY] },
+  { label: 'Phase 1 · Foundation', notes: 'Same as week 1 · cement the patterns', deload: false,
+    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, WALK_DAY, REST_DAY] },
+  { label: 'Phase 1 · Foundation', notes: 'More volume · 4 sets · RPE 7', deload: false,
+    days: [LOWER_W3_4, WALK_DAY, UPPER_W3_4, METCON_DAY, FULL_W3_4, WALK_DAY, REST_DAY] },
+  { label: 'Phase 1 · DELOAD', notes: 'Reduce all working weights by 40% · same reps · recovery week', deload: true,
+    days: [LOWER_W3_4, WALK_DAY, UPPER_W3_4, METCON_DAY, FULL_W3_4, WALK_DAY, REST_DAY] },
+  { label: 'Phase 2 · Build', notes: 'Bump intensity to RPE 8 · heavier weights', deload: false,
+    days: [LOWER_W5_6, WALK_DAY, UPPER_W5_6, METCON_DAY, FULL_W5_6, WALK_DAY, REST_DAY] },
+  { label: 'Phase 2 · Build', notes: 'Continue RPE 8 · add weight where possible', deload: false,
+    days: [LOWER_W5_6, WALK_DAY, UPPER_W5_6, METCON_DAY, FULL_W5_6, WALK_DAY, REST_DAY] },
+  { label: 'Phase 2 · Build', notes: 'Peak volume of phase 2', deload: false,
+    days: [LOWER_W7_8, WALK_DAY, UPPER_W7_8, METCON_DAY, FULL_W7, WALK_DAY, REST_DAY] },
+  { label: 'Phase 2 · DELOAD + Retest', notes: 'Reduce weights 40% · retest 4 markers on Friday', deload: true,
+    days: [LOWER_W7_8, WALK_DAY, UPPER_W7_8, METCON_DAY, FULL_W8_RETEST, WALK_DAY, REST_DAY] },
+  { label: 'Phase 3 · Peak', notes: 'Highest intensity · RPE 8-9 · chase PRs', deload: false,
+    days: [LOWER_W9_10, WALK_DAY, UPPER_W9_10, METCON_DAY, FULL_W9_10, WALK_DAY, REST_DAY] },
+  { label: 'Phase 3 · Peak', notes: 'Continue RPE 8-9', deload: false,
+    days: [LOWER_W9_10, WALK_DAY, UPPER_W9_10, METCON_DAY, FULL_W9_10, WALK_DAY, REST_DAY] },
+  { label: 'Phase 3 · Peak', notes: 'Final push · PR attempts on compounds', deload: false,
+    days: [LOWER_W11_12, WALK_DAY, UPPER_W11_12, METCON_DAY, FULL_W11, WALK_DAY, REST_DAY] },
+  { label: 'Phase 3 · DELOAD + Final Retest', notes: 'Reduce weights 40% · final retest + set next 12-week goals', deload: true,
+    days: [LOWER_W11_12, WALK_DAY, UPPER_W11_12, METCON_DAY, FULL_W12_RETEST, WALK_DAY, REST_DAY] },
 ];
+
+const DEFAULT_PLAN = LONGEVITY_PROGRAM[0].days; // backward compat for any legacy paths
 
 function isoDow() {
   const d = new Date(todayDate() + 'T12:00:00');
@@ -155,10 +314,10 @@ function isoDow() {
 function getActiveWorkout() {
   const a = state.activeWorkout;
   if (!a || a.date !== todayDate()) return null;
-  return state.plan.find(p => p.title === a.title) || null;
+  return state.program[a.weekNum - 1]?.days[a.dayIdx] || null;
 }
-function startWorkout(title) {
-  state.activeWorkout = { title, date: todayDate() };
+function startWorkout(weekNum, dayIdx) {
+  state.activeWorkout = { weekNum, dayIdx, date: todayDate() };
   save();
 }
 function endActiveWorkout() {
@@ -168,6 +327,10 @@ function endActiveWorkout() {
 function moveDay(idx, delta) {
   const target = idx + delta;
   if (target < 0 || target >= state.plan.length) return;
+  if (state.activeWorkout && state.activeWorkout.weekNum === state.currentWeek) {
+    if (state.activeWorkout.dayIdx === idx) state.activeWorkout.dayIdx = target;
+    else if (state.activeWorkout.dayIdx === target) state.activeWorkout.dayIdx = idx;
+  }
   const [d] = state.plan.splice(idx, 1);
   state.plan.splice(target, 0, d);
   save();
@@ -205,11 +368,23 @@ function addNewDay() {
   save();
   renderPlan();
 }
-function resetPlanToDefault() {
-  state.plan = JSON.parse(JSON.stringify(DEFAULT_PLAN));
+function resetWeekToDefault() {
+  const wk = state.currentWeek;
+  const src = LONGEVITY_PROGRAM[wk - 1] || LONGEVITY_PROGRAM[0];
+  state.program[wk - 1] = JSON.parse(JSON.stringify(src));
+  state.plan = state.program[wk - 1].days;
+  if (state.activeWorkout && state.activeWorkout.weekNum === wk) state.activeWorkout = null;
+  save();
+}
+function resetProgramToDefault() {
+  state.program = JSON.parse(JSON.stringify(LONGEVITY_PROGRAM));
+  state.currentWeek = 1;
+  state.plan = state.program[0].days;
   state.activeWorkout = null;
   save();
 }
+// Backward-compat alias used by older handlers
+const resetPlanToDefault = resetWeekToDefault;
 function todaysCompletedNames() {
   const today = todayDate();
   const names = new Set();
@@ -435,13 +610,61 @@ function celebrate(isPR, newBadges) {
   });
 }
 
+function resetStateToDefaults() {
+  state.units = 'metric';
+  state.entries = [];
+  state.program = null;
+  state.currentWeek = 1;
+  state.plan = null;
+  state.activeWorkout = null;
+  state.unlockedBadges = {};
+  state.weeklyGoal = 4;
+}
+
 function load() {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored) {
-    try { Object.assign(state, JSON.parse(stored)); } catch {}
+  resetStateToDefaults();
+  // First-time migration: legacy single-key storage → current profile's key
+  const legacy = localStorage.getItem(STORAGE_KEY_LEGACY);
+  const key = currentStorageKey();
+  if (legacy && !localStorage.getItem(key) && getMeta().current === 'me') {
+    localStorage.setItem(key, legacy);
   }
-  if (!state.plan || !Array.isArray(state.plan) || state.plan.length === 0) {
-    state.plan = JSON.parse(JSON.stringify(DEFAULT_PLAN));
+  const stored = localStorage.getItem(key);
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      // Don't import the obsolete view-alias `plan` field
+      delete parsed.plan;
+      Object.assign(state, parsed);
+    } catch {}
+  }
+  // Migrate old { plan: [...7 days...] } shape into { program: [{ days: [...] }] }
+  if (!state.program && stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      if (Array.isArray(parsed.plan) && parsed.plan.length > 0) {
+        state.program = [{ label: 'Imported plan (Week 1)', notes: '', deload: false, days: parsed.plan }];
+        state.currentWeek = 1;
+      }
+    } catch {}
+  }
+  if (!state.program || !Array.isArray(state.program) || state.program.length === 0) {
+    state.program = JSON.parse(JSON.stringify(LONGEVITY_PROGRAM));
+    state.currentWeek = 1;
+  }
+  if (!state.currentWeek || state.currentWeek < 1 || state.currentWeek > state.program.length) {
+    state.currentWeek = 1;
+  }
+  state.plan = state.program[state.currentWeek - 1].days;
+
+  // Migrate legacy activeWorkout {title, date} -> {weekNum, dayIdx, date}
+  if (state.activeWorkout && state.activeWorkout.title && state.activeWorkout.weekNum == null) {
+    const dayIdx = state.plan.findIndex(d => d.title === state.activeWorkout.title);
+    if (dayIdx >= 0) {
+      state.activeWorkout = { weekNum: state.currentWeek, dayIdx, date: state.activeWorkout.date };
+    } else {
+      state.activeWorkout = null;
+    }
   }
   if (state.activeWorkout && state.activeWorkout.date !== todayDate()) {
     state.activeWorkout = null;
@@ -450,7 +673,112 @@ function load() {
   if (!state.weeklyGoal || state.weeklyGoal < 1) state.weeklyGoal = 4;
 }
 function save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  const { plan, ...rest } = state;
+  localStorage.setItem(currentStorageKey(), JSON.stringify(rest));
+}
+function setCurrentWeek(n) {
+  state.currentWeek = Math.max(1, Math.min(state.program.length, n));
+  state.plan = state.program[state.currentWeek - 1].days;
+  save();
+}
+
+// ===== Profiles =====
+function currentProfile() {
+  const m = getMeta();
+  return m.profiles.find(p => p.id === m.current) || m.profiles[0];
+}
+function switchToProfile(id) {
+  save();
+  const m = getMeta();
+  if (!m.profiles.find(p => p.id === id)) return;
+  m.current = id;
+  saveMeta(m);
+  load();
+  closeProfileModal();
+  updateProfileChip();
+  switchTab('today');
+}
+function addProfilePrompt() {
+  const name = prompt('Name for the new profile (e.g. your wife\'s name):', '');
+  if (!name || !name.trim()) return;
+  save();
+  const m = getMeta();
+  let id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'profile';
+  let counter = 1;
+  const base = id;
+  while (m.profiles.find(p => p.id === id)) {
+    id = `${base}-${++counter}`;
+  }
+  m.profiles.push({ id, name: name.trim() });
+  m.current = id;
+  saveMeta(m);
+  resetStateToDefaults();
+  load();
+  save();
+  closeProfileModal();
+  updateProfileChip();
+  switchTab('today');
+}
+function renameCurrentProfilePrompt() {
+  const m = getMeta();
+  const cur = m.profiles.find(p => p.id === m.current);
+  if (!cur) return;
+  const name = prompt('New name for this profile:', cur.name);
+  if (!name || !name.trim()) return;
+  cur.name = name.trim();
+  saveMeta(m);
+  openProfileModal();
+  updateProfileChip();
+}
+function deleteCurrentProfile() {
+  const m = getMeta();
+  if (m.profiles.length <= 1) { alert('At least one profile must remain.'); return; }
+  const cur = m.profiles.find(p => p.id === m.current);
+  if (!cur) return;
+  if (!confirm(`Delete profile "${cur.name}" and all its workouts, plan, and progress? This cannot be undone.`)) return;
+  if (!confirm('Are you absolutely sure? Everything for this profile will be erased.')) return;
+  localStorage.removeItem(currentStorageKey());
+  m.profiles = m.profiles.filter(p => p.id !== m.current);
+  m.current = m.profiles[0].id;
+  saveMeta(m);
+  resetStateToDefaults();
+  load();
+  closeProfileModal();
+  updateProfileChip();
+  switchTab('today');
+}
+function openProfileModal() {
+  const m = getMeta();
+  let html = `
+    <div class="modal-header">
+      <h2>Profiles</h2>
+      <button class="close" onclick="closeProfileModal()">✕</button>
+    </div>
+    <p style="color: var(--muted); font-size: 13px; margin: 0 0 12px;">Each profile keeps its own workouts, plan, and progress. Switching here doesn't affect the other.</p>
+  `;
+  m.profiles.forEach(p => {
+    const isCurrent = p.id === m.current;
+    html += `<button class="move-target" onclick="switchToProfile('${esc(p.id)}')">
+      <div class="move-target-day">${isCurrent ? '✓ Current' : 'Switch to'}</div>
+      <div class="move-target-title">${esc(p.name)}</div>
+    </button>`;
+  });
+  html += `
+    <div style="margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap;">
+      <button class="btn" onclick="addProfilePrompt()" style="flex: 1; min-width: 140px;">+ Add profile</button>
+      <button class="btn secondary" onclick="renameCurrentProfilePrompt()" style="flex: 1; min-width: 140px;">Rename current</button>
+    </div>
+    ${m.profiles.length > 1 ? `<div style="margin-top: 8px;"><button class="btn danger" onclick="deleteCurrentProfile()" style="width: 100%;">Delete current profile</button></div>` : ''}
+  `;
+  document.getElementById('profile-modal-content').innerHTML = html;
+  document.getElementById('profile-modal').classList.add('open');
+}
+function closeProfileModal() {
+  document.getElementById('profile-modal').classList.remove('open');
+}
+function updateProfileChip() {
+  const chip = document.getElementById('profile-chip');
+  if (chip) chip.textContent = '👤 ' + currentProfile().name;
 }
 
 function weightUnit()   { return state.units === 'metric' ? 'kg' : 'lbs'; }
@@ -548,8 +876,13 @@ function renderToday() {
   const today = todayDate();
   const todays = state.entries.filter(e => e.date === today).sort((a, b) => b.timestamp - a.timestamp);
   const active = getActiveWorkout();
+  const weekObj = state.program[state.currentWeek - 1] || {};
 
-  let html = renderStatsStrip();
+  let html = `<div class="program-banner" onclick="switchTab('plan')">
+    <div class="program-week">Week ${state.currentWeek} of ${state.program.length}</div>
+    <div class="program-phase">${esc(weekObj.label || '')}${weekObj.deload ? ' · DELOAD' : ''}</div>
+  </div>`;
+  html += renderStatsStrip();
 
   const lastDate = lastWorkoutDate(true);
   if (lastDate && todays.length === 0) {
@@ -575,7 +908,13 @@ function renderToday() {
   `;
 
   if (active) {
-    html += renderPlanCard(active, state.plan.indexOf(active), { showCompleted: true, isActive: true });
+    const a = state.activeWorkout;
+    // If active workout is in current week, allow editable controls; otherwise just display
+    const sameWeek = a.weekNum === state.currentWeek;
+    html += renderPlanCard(active, a.dayIdx, { showCompleted: true, isActive: true, editable: false });
+    if (!sameWeek) {
+      html += `<div style="text-align:center; color: var(--muted); font-size: 12px; margin: -4px 0 12px;">Active workout is from Week ${a.weekNum}</div>`;
+    }
   } else {
     html += renderQuickPick();
   }
@@ -637,7 +976,7 @@ function openWeeklyGoalPrompt() {
 
 function renderQuickPick() {
   const todayIdx = Math.min(isoDow(), state.plan.length) - 1;
-  let html = `<div class="card"><div class="card-header"><h3>Choose today's workout</h3></div><div class="quick-pick">`;
+  let html = `<div class="card"><div class="card-header"><h3>Choose today's workout</h3><span class="pill">Week ${state.currentWeek}</span></div><div class="quick-pick">`;
   state.plan.forEach((p, i) => {
     const isToday = i === todayIdx;
     html += `<button class="quick-pick-btn${isToday ? ' suggested' : ''}" onclick="startWorkoutByIdx(${i})">
@@ -650,9 +989,8 @@ function renderQuickPick() {
 }
 
 function startWorkoutByIdx(i) {
-  const p = state.plan[i];
-  if (!p) return;
-  startWorkout(p.title);
+  if (!state.plan[i]) return;
+  startWorkout(state.currentWeek, i);
   switchTab('today');
 }
 
@@ -715,6 +1053,7 @@ function renderPlanCard(plan, dayIdx, opts) {
         <div class="planned-ex-main">
           <div class="planned-ex-name">${esc(ex.name)}</div>
           <div class="planned-ex-meta">${esc(details)}</div>
+          ${ex.homeAlternative ? `<div class="planned-ex-home">🏠 ${esc(ex.homeAlternative)}</div>` : ''}
         </div>
         ${moveBtn}
         <span class="planned-ex-action">${isDone ? '✓' : '+'}</span>
@@ -739,14 +1078,42 @@ function renderPlanCard(plan, dayIdx, opts) {
 function renderPlan() {
   const view = document.getElementById('plan');
   const active = getActiveWorkout();
-  let html = `<p style="color: var(--muted); font-size: 12px; margin: 0 4px 12px;">Tap an exercise to log it · ↑↓ reorders days · ✎ edits a day or exercise (move, rename, delete)</p>`;
+  const wk = state.currentWeek;
+  const total = state.program.length;
+  const weekObj = state.program[wk - 1] || {};
+  const canPrev = wk > 1;
+  const canNext = wk < total;
+
+  let html = `
+    <div class="week-nav">
+      <button class="icon-btn" onclick="navigateWeek(-1)" ${canPrev ? '' : 'disabled'} aria-label="Previous week">◀</button>
+      <div class="week-nav-center">
+        <div class="week-nav-num">Week ${wk} of ${total}</div>
+        <div class="week-nav-label">${esc(weekObj.label || '')}${weekObj.deload ? ' · DELOAD' : ''}</div>
+      </div>
+      <button class="icon-btn" onclick="navigateWeek(1)" ${canNext ? '' : 'disabled'} aria-label="Next week">▶</button>
+    </div>
+    ${weekObj.notes ? `<div class="week-notes">${esc(weekObj.notes)}</div>` : ''}
+    <p style="color: var(--muted); font-size: 12px; margin: 4px 4px 12px;">Tap an exercise to log it · ↑↓ reorders days · ✎ edits a day or exercise</p>
+  `;
   state.plan.forEach((plan, i) => {
-    const isActive = active && active.title === plan.title;
+    const isActive = active && state.activeWorkout && state.activeWorkout.weekNum === wk && state.activeWorkout.dayIdx === i;
     html += renderPlanCard(plan, i, { showCompleted: isActive, isActive, editable: true });
   });
   html += `<button class="btn secondary" style="margin-top: 8px;" onclick="addNewDay()">+ Add new day</button>`;
-  html += `<button class="btn secondary" style="margin-top: 8px;" onclick="resetPlanHandler()">Reset plan to defaults</button>`;
+  html += `<button class="btn secondary" style="margin-top: 8px;" onclick="resetPlanHandler()">Reset this week to defaults</button>`;
+  html += `<button class="btn secondary" style="margin-top: 8px;" onclick="resetProgramHandler()">Reset entire 12-week program</button>`;
   view.innerHTML = html;
+}
+
+function navigateWeek(delta) {
+  setCurrentWeek(state.currentWeek + delta);
+  renderPlan();
+}
+function resetProgramHandler() {
+  if (!confirm('Reset the entire 12-week program back to its default Longevity Daily content? Your logged workouts and badges are kept.')) return;
+  resetProgramToDefault();
+  renderPlan();
 }
 
 function logPlanned(el) {
@@ -767,8 +1134,8 @@ function endActiveWorkoutHandler() {
 }
 
 function resetPlanHandler() {
-  if (!confirm('Reset the plan to the original 7-day defaults? Your logged workouts are kept.')) return;
-  resetPlanToDefault();
+  if (!confirm(`Reset week ${state.currentWeek}'s plan to the program defaults? Your logged workouts are kept.`)) return;
+  resetWeekToDefault();
   renderPlan();
 }
 
@@ -783,12 +1150,13 @@ function openExerciseEditModal(mode, dayIdx, secIdx, exIdx) {
         sets: ex.sets != null ? String(ex.sets) : '',
         reps: ex.reps != null ? String(ex.reps) : '',
         durationMin: ex.durationMin != null ? String(ex.durationMin) : '',
+        homeAlternative: ex.homeAlternative || '',
       },
     };
   } else {
     editExerciseContext = {
       mode: 'add', dayIdx,
-      data: { name: '', type: 'strength', sets: '', reps: '', durationMin: '' },
+      data: { name: '', type: 'strength', sets: '', reps: '', durationMin: '', homeAlternative: '' },
     };
   }
   renderExerciseEditModal();
@@ -849,6 +1217,10 @@ function renderExerciseEditModal() {
       </div>
     </div>
     ${typeFields}
+    <div class="field">
+      <label>Home alternative <span style="color: var(--muted); font-weight: 400;">(optional)</span></label>
+      <input type="text" id="edit-ex-home" value="${esc(d.homeAlternative || '')}" placeholder="e.g. Goblet squat with kettlebell" />
+    </div>
     ${moveField}
     <div class="edit-actions">
       <button class="btn" onclick="saveExerciseEdit()">${isEdit ? 'Save' : 'Add'}</button>
@@ -870,6 +1242,8 @@ function captureExerciseEditInputs() {
     const du = document.getElementById('edit-ex-duration');
     if (du) ctx.data.durationMin = du.value;
   }
+  const h = document.getElementById('edit-ex-home');
+  if (h) ctx.data.homeAlternative = h.value;
   if (ctx.mode === 'edit') {
     const t = document.getElementById('edit-ex-target-day');
     if (t) {
@@ -899,6 +1273,8 @@ function saveExerciseEdit() {
     const durN = parseInt(d.durationMin);
     if (!isNaN(durN) && durN > 0) exercise.durationMin = durN;
   }
+  const homeAlt = (d.homeAlternative || '').trim();
+  if (homeAlt) exercise.homeAlternative = homeAlt;
 
   if (ctx.mode === 'add') {
     addExerciseToDay(ctx.dayIdx, exercise);
@@ -967,9 +1343,6 @@ function saveDayEdit() {
   const subtitle = document.getElementById('edit-day-subtitle').value.trim();
   if (!title) { alert('Enter a day title'); return; }
   const day = state.plan[ctx.dayIdx];
-  if (state.activeWorkout && state.activeWorkout.title === day.title) {
-    state.activeWorkout.title = title;
-  }
   day.title = title;
   day.subtitle = subtitle;
   save();
@@ -985,7 +1358,10 @@ function deleteDayFromEdit() {
     ? `Delete Day ${ctx.dayIdx + 1} (${day.title}) and its ${exCount} exercise(s)? This cannot be undone.`
     : `Delete Day ${ctx.dayIdx + 1} (${day.title})?`;
   if (!confirm(msg)) return;
-  if (state.activeWorkout && state.activeWorkout.title === day.title) state.activeWorkout = null;
+  if (state.activeWorkout && state.activeWorkout.weekNum === state.currentWeek) {
+    if (state.activeWorkout.dayIdx === ctx.dayIdx) state.activeWorkout = null;
+    else if (state.activeWorkout.dayIdx > ctx.dayIdx) state.activeWorkout.dayIdx -= 1;
+  }
   state.plan.splice(ctx.dayIdx, 1);
   save();
   closeDayEditModal();
@@ -1677,6 +2053,9 @@ function init() {
   document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
   document.getElementById('fab').addEventListener('click', openAddModal);
   document.getElementById('settings-btn').addEventListener('click', openSettings);
+  const chip = document.getElementById('profile-chip');
+  if (chip) chip.addEventListener('click', openProfileModal);
+  updateProfileChip();
   document.querySelectorAll('.modal').forEach(m => {
     m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
   });
