@@ -54,6 +54,22 @@ const WALK_DAY = {
   ]}]
 };
 
+const SAT_PHYSIO_DAY = {
+  title: 'Walk + Physio', subtitle: 'Zone 2 cardio · physio leg work',
+  sections: [
+    { title: 'Cardio', exercises: [
+      { name: 'Warm-up walk', type: 'cardio', durationMin: 5, homeAlternative: 'Same' },
+      { name: 'Incline walk (4 km/h · incline 8-10)', type: 'cardio', durationMin: 25, homeAlternative: 'Outdoor walk on hilly terrain · brisk pace' },
+    ]},
+    { title: 'Physio leg work', meta: '60s rest between sets', exercises: [
+      { name: 'Walking Lunges', type: 'strength', sets: 3, reps: '10/leg', homeAlternative: 'Same · bodyweight or light dumbbells' },
+      { name: 'Calf Raises', type: 'strength', sets: 3, reps: '15-20', homeAlternative: 'Single-leg calf raise for progression' },
+      { name: 'Hip Thrusts or Glute Bridges', type: 'strength', sets: 3, reps: '12', homeAlternative: 'Glute bridge · single-leg for progression' },
+      { name: 'One Leg Body Lift', type: 'strength', sets: 3, reps: '10 each side', homeAlternative: 'Same · bodyweight on floor' },
+    ]},
+  ],
+};
+
 const METCON_DAY = {
   title: 'Metcon Circuit', subtitle: 'Conditioning · replaces VO2 day',
   sections: [{ title: 'Circuit', exercises: [
@@ -279,29 +295,29 @@ const FULL_W12_RETEST = { title: 'Full Body · Final Retest', subtitle: 'Week 12
 // Mon=Lower · Tue=Walk · Wed=Upper · Thu=Metcon · Fri=Full · Sat=Walk · Sun=Rest
 const LONGEVITY_PROGRAM = [
   { label: 'Phase 1 · Foundation', notes: 'Learn the movements · RPE 7 · 3 sets', deload: false,
-    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, WALK_DAY, REST_DAY] },
+    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 1 · Foundation', notes: 'Same as week 1 · cement the patterns', deload: false,
-    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, WALK_DAY, REST_DAY] },
+    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 1 · Foundation', notes: 'More volume · 4 sets · RPE 7', deload: false,
-    days: [LOWER_W3_4, WALK_DAY, UPPER_W3_4, METCON_DAY, FULL_W3_4, WALK_DAY, REST_DAY] },
+    days: [LOWER_W3_4, WALK_DAY, UPPER_W3_4, METCON_DAY, FULL_W3_4, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 1 · DELOAD', notes: 'Reduce all working weights by 40% · same reps · recovery week', deload: true,
-    days: [LOWER_W3_4, WALK_DAY, UPPER_W3_4, METCON_DAY, FULL_W3_4, WALK_DAY, REST_DAY] },
+    days: [LOWER_W3_4, WALK_DAY, UPPER_W3_4, METCON_DAY, FULL_W3_4, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 2 · Build', notes: 'Bump intensity to RPE 8 · heavier weights', deload: false,
-    days: [LOWER_W5_6, WALK_DAY, UPPER_W5_6, METCON_DAY, FULL_W5_6, WALK_DAY, REST_DAY] },
+    days: [LOWER_W5_6, WALK_DAY, UPPER_W5_6, METCON_DAY, FULL_W5_6, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 2 · Build', notes: 'Continue RPE 8 · add weight where possible', deload: false,
-    days: [LOWER_W5_6, WALK_DAY, UPPER_W5_6, METCON_DAY, FULL_W5_6, WALK_DAY, REST_DAY] },
+    days: [LOWER_W5_6, WALK_DAY, UPPER_W5_6, METCON_DAY, FULL_W5_6, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 2 · Build', notes: 'Peak volume of phase 2', deload: false,
-    days: [LOWER_W7_8, WALK_DAY, UPPER_W7_8, METCON_DAY, FULL_W7, WALK_DAY, REST_DAY] },
+    days: [LOWER_W7_8, WALK_DAY, UPPER_W7_8, METCON_DAY, FULL_W7, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 2 · DELOAD + Retest', notes: 'Reduce weights 40% · retest 4 markers on Friday', deload: true,
-    days: [LOWER_W7_8, WALK_DAY, UPPER_W7_8, METCON_DAY, FULL_W8_RETEST, WALK_DAY, REST_DAY] },
+    days: [LOWER_W7_8, WALK_DAY, UPPER_W7_8, METCON_DAY, FULL_W8_RETEST, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 3 · Peak', notes: 'Highest intensity · RPE 8-9 · chase PRs', deload: false,
-    days: [LOWER_W9_10, WALK_DAY, UPPER_W9_10, METCON_DAY, FULL_W9_10, WALK_DAY, REST_DAY] },
+    days: [LOWER_W9_10, WALK_DAY, UPPER_W9_10, METCON_DAY, FULL_W9_10, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 3 · Peak', notes: 'Continue RPE 8-9', deload: false,
-    days: [LOWER_W9_10, WALK_DAY, UPPER_W9_10, METCON_DAY, FULL_W9_10, WALK_DAY, REST_DAY] },
+    days: [LOWER_W9_10, WALK_DAY, UPPER_W9_10, METCON_DAY, FULL_W9_10, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 3 · Peak', notes: 'Final push · PR attempts on compounds', deload: false,
-    days: [LOWER_W11_12, WALK_DAY, UPPER_W11_12, METCON_DAY, FULL_W11, WALK_DAY, REST_DAY] },
+    days: [LOWER_W11_12, WALK_DAY, UPPER_W11_12, METCON_DAY, FULL_W11, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 3 · DELOAD + Final Retest', notes: 'Reduce weights 40% · final retest + set next 12-week goals', deload: true,
-    days: [LOWER_W11_12, WALK_DAY, UPPER_W11_12, METCON_DAY, FULL_W12_RETEST, WALK_DAY, REST_DAY] },
+    days: [LOWER_W11_12, WALK_DAY, UPPER_W11_12, METCON_DAY, FULL_W12_RETEST, SAT_PHYSIO_DAY, REST_DAY] },
 ];
 
 const DEFAULT_PLAN = LONGEVITY_PROGRAM[0].days; // backward compat for any legacy paths
@@ -385,6 +401,22 @@ function resetProgramToDefault() {
 }
 // Backward-compat alias used by older handlers
 const resetPlanToDefault = resetWeekToDefault;
+
+function applyDayToAllWeeks(dayIdx) {
+  const day = state.plan[dayIdx];
+  if (!day) return;
+  const otherCount = state.program.length - 1;
+  const dayName = day.title || `Day ${dayIdx + 1}`;
+  if (!confirm(`Copy "Day ${dayIdx + 1} · ${dayName}" from Week ${state.currentWeek} to the same day in all ${otherCount} other weeks?\n\nThis replaces whatever's currently on that day in every other week. Your logged workouts are kept.`)) return;
+  const template = JSON.parse(JSON.stringify(day));
+  state.program.forEach((week, wi) => {
+    if (wi === state.currentWeek - 1) return;
+    week.days[dayIdx] = JSON.parse(JSON.stringify(template));
+  });
+  save();
+  if (typeof toast === 'function') toast(`Applied "${dayName}" to all ${state.program.length} weeks`);
+  renderPlan();
+}
 function todaysCompletedNames() {
   const today = todayDate();
   const names = new Set();
@@ -671,6 +703,28 @@ function load() {
   }
   if (!state.unlockedBadges) state.unlockedBadges = {};
   if (!state.weeklyGoal || state.weeklyGoal < 1) state.weeklyGoal = 4;
+  migrateSaturdayPhysio();
+}
+function migrateSaturdayPhysio() {
+  // Replace untouched Saturday Walk+Jog days with Walk+Physio. Customized
+  // Saturdays (renamed title, or with extra sections/exercises) are preserved.
+  if (!state.program) return;
+  let migrated = 0;
+  state.program.forEach(week => {
+    const sat = week.days && week.days[5];
+    if (!sat) return;
+    if (sat.title === 'Walk + Jog' &&
+        Array.isArray(sat.sections) &&
+        sat.sections.length === 1 &&
+        sat.sections[0].exercises.some(e => /run.?walk|2\s*min\s*run/i.test(e.name))) {
+      week.days[5] = JSON.parse(JSON.stringify(SAT_PHYSIO_DAY));
+      migrated++;
+    }
+  });
+  if (migrated > 0) {
+    state.plan = state.program[state.currentWeek - 1].days;
+    save();
+  }
 }
 function save() {
   const { plan, ...rest } = state;
@@ -1024,6 +1078,7 @@ function renderPlanCard(plan, dayIdx, opts) {
         <div>${esc(plan.subtitle || '')}</div>
       </div>
       ${editable ? `<button class="btn secondary" style="margin-top: 8px;" onclick="openExerciseEditModal('add', ${dayIdx})">+ Add exercise</button>` : ''}
+      ${editable && state.program.length > 1 ? `<button class="btn secondary" style="margin-top: 8px;" onclick="applyDayToAllWeeks(${dayIdx})">📋 Apply this day to all weeks</button>` : ''}
       ${editable ? `<button class="btn secondary" style="margin-top: 8px;" onclick="startWorkoutByIdx(${dayIdx})">Mark as today</button>` : ''}
     </div>`;
   }
@@ -1064,6 +1119,9 @@ function renderPlanCard(plan, dayIdx, opts) {
 
   if (editable) {
     html += `<button class="btn secondary" style="margin-top: 10px;" onclick="openExerciseEditModal('add', ${dayIdx})">+ Add exercise</button>`;
+    if (state.program.length > 1) {
+      html += `<button class="btn secondary" style="margin-top: 8px;" onclick="applyDayToAllWeeks(${dayIdx})">📋 Apply this day to all weeks</button>`;
+    }
   }
   if (isActive) {
     html += `<button class="btn secondary" style="margin-top: 8px;" onclick="endActiveWorkoutHandler()">End workout</button>`;
