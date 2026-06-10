@@ -652,6 +652,29 @@ label {
   opacity: 0.75;
 }
 
+.weight-chip {
+  margin: 0 0 12px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.weight-chip:hover { border-color: var(--warn); color: var(--warn); }
+
+.weight-history-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--border);
+  font-size: 13px;
+  gap: 8px;
+}
+.weight-history-row:last-child { border-bottom: none; }
+
 .stats-strip {
   display: flex;
   justify-content: space-between;

@@ -25,6 +25,7 @@ const state = {
   activeWorkout: null,    // { weekNum, dayIdx, date }
   unlockedBadges: {},
   weeklyGoal: 4,
+  weights: [],            // [{ date: 'YYYY-MM-DD', kg: number }]
 };
 
 let timer = { running: false, remaining: 90, intervalId: null, target: 90 };
@@ -52,6 +53,37 @@ const WALK_DAY = {
     { name: 'Incline walk (4 km/h · incline 8-10)', type: 'cardio', durationMin: 25, homeAlternative: 'Outdoor walk on hilly terrain · brisk pace' },
     { name: 'Run/walk finisher (2 min run · 2 min walk)', type: 'cardio', durationMin: 4, homeAlternative: 'Same · outdoor or treadmill' },
   ]}]
+};
+
+// PDF-original cardio templates · used in weeks 1-2 only (Foundation introduction)
+const ZONE2_DAY = {
+  title: 'Zone 2 Cardio', subtitle: 'Conversational pace · 45-60 min',
+  sections: [{ title: 'Cardio', meta: 'Modality: walk, cycle, swim, or row · HR 60-70% max · talk test', exercises: [
+    { name: 'Zone 2 cardio (talk-test pace)', type: 'cardio', durationMin: 50, homeAlternative: 'Brisk walk, stationary bike, or row · conversational pace' },
+  ]}]
+};
+const Z2_VO2_DAY = {
+  title: 'Zone 2 + VO2 Max', subtitle: 'Z2 warm-up + 4×4 high-intensity intervals',
+  sections: [
+    { title: 'Warm-up', exercises: [
+      { name: 'Zone 2 cardio (talk-test pace)', type: 'cardio', durationMin: 35, homeAlternative: 'Walk, bike, or row · conversational pace' },
+    ]},
+    { title: 'VO2 Max intervals', meta: '4 rounds · 4 min hard @ RPE 9 · 3 min easy between', exercises: [
+      { name: 'VO2 Max interval', type: 'strength', sets: 4, reps: '4 min hard @ RPE 9 · 3 min easy', homeAlternative: 'Same modality · push the pace · 4 min hard / 3 min easy' },
+    ]},
+  ]
+};
+const RECOVERY_DAY = {
+  title: 'Active Recovery', subtitle: 'Walk · foam roll · stretch',
+  sections: [
+    { title: 'Cardio', exercises: [
+      { name: 'Easy walk or yoga', type: 'cardio', durationMin: 30, homeAlternative: 'Outdoor walk or any home yoga flow' },
+    ]},
+    { title: 'Recovery work', exercises: [
+      { name: 'Foam rolling', type: 'strength', sets: 1, reps: '10 min', homeAlternative: 'Foam roller or massage ball' },
+      { name: 'Stretching (hip flexors, hamstrings, shoulders)', type: 'strength', sets: 1, reps: '5-10 min', homeAlternative: 'Same' },
+    ]},
+  ]
 };
 
 const SAT_PHYSIO_DAY = {
@@ -294,10 +326,10 @@ const FULL_W12_RETEST = { title: 'Full Body · Final Retest', subtitle: 'Week 12
 // The 12-week program assembled. Each week has a 7-day structure:
 // Mon=Lower · Tue=Walk · Wed=Upper · Thu=Metcon · Fri=Full · Sat=Walk · Sun=Rest
 const LONGEVITY_PROGRAM = [
-  { label: 'Phase 1 · Foundation', notes: 'Learn the movements · RPE 7 · 3 sets', deload: false,
-    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, SAT_PHYSIO_DAY, REST_DAY] },
-  { label: 'Phase 1 · Foundation', notes: 'Same as week 1 · cement the patterns', deload: false,
-    days: [LOWER_W1_2, WALK_DAY, UPPER_W1_2, METCON_DAY, FULL_W1_2, SAT_PHYSIO_DAY, REST_DAY] },
+  { label: 'Phase 1 · Foundation · PDF original', notes: 'Full longevity program · learn the movements · RPE 7 · 3 sets', deload: false,
+    days: [LOWER_W1_2, ZONE2_DAY, UPPER_W1_2, Z2_VO2_DAY, FULL_W1_2, RECOVERY_DAY, REST_DAY] },
+  { label: 'Phase 1 · Foundation · PDF original', notes: 'Same as week 1 · cement the patterns + Z2/VO2 base', deload: false,
+    days: [LOWER_W1_2, ZONE2_DAY, UPPER_W1_2, Z2_VO2_DAY, FULL_W1_2, RECOVERY_DAY, REST_DAY] },
   { label: 'Phase 1 · Foundation', notes: 'More volume · 4 sets · RPE 7', deload: false,
     days: [LOWER_W3_4, WALK_DAY, UPPER_W3_4, METCON_DAY, FULL_W3_4, SAT_PHYSIO_DAY, REST_DAY] },
   { label: 'Phase 1 · DELOAD', notes: 'Reduce all working weights by 40% · same reps · recovery week', deload: true,
@@ -642,6 +674,99 @@ function celebrate(isPR, newBadges) {
   });
 }
 
+// ===== Weight tracking =====
+function addOrUpdateWeight(kg, dateStr) {
+  if (!kg || kg <= 0) return;
+  const date = dateStr || todayDate();
+  const existing = state.weights.findIndex(w => w.date === date);
+  if (existing >= 0) {
+    state.weights[existing] = { date, kg };
+  } else {
+    state.weights.push({ date, kg });
+  }
+  state.weights.sort((a, b) => a.date.localeCompare(b.date));
+}
+function getLatestWeight() {
+  if (!state.weights || state.weights.length === 0) return null;
+  return state.weights[state.weights.length - 1];
+}
+function getWeightOnDate(dateStr) {
+  return state.weights.find(w => w.date === dateStr) || null;
+}
+function deleteWeight(dateStr) {
+  state.weights = state.weights.filter(w => w.date !== dateStr);
+}
+function getWeightTrend(daysBack) {
+  // Returns the change vs the entry closest to `daysBack` days ago. Null if not enough data.
+  if (!state.weights || state.weights.length < 2) return null;
+  const latest = state.weights[state.weights.length - 1];
+  const targetDate = addDays(latest.date, -daysBack);
+  // Find the entry closest to targetDate but no later than latest.date
+  let chosen = state.weights[0];
+  for (const w of state.weights) {
+    if (w.date <= targetDate || chosen.date < targetDate) chosen = w;
+    if (w.date >= targetDate) break;
+  }
+  if (chosen.date === latest.date) return null;
+  return { from: chosen.kg, to: latest.kg, deltaKg: latest.kg - chosen.kg, days: daysBack };
+}
+function openWeightLogModal() {
+  const todays = getWeightOnDate(todayDate());
+  const latest = getLatestWeight();
+  const prefill = todays ? displayWeight(todays.kg) : (latest ? displayWeight(latest.kg) : '');
+  const content = document.getElementById('weight-log-modal-content');
+  let history = '';
+  if (state.weights.length > 0) {
+    const recent = state.weights.slice(-6).reverse();
+    history = `<div style="margin-top: 16px;">
+      <div style="font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Recent</div>
+      ${recent.map(w => `<div class="weight-history-row">
+        <span>${esc(formatDate(w.date))}</span>
+        <span style="font-weight: 600;">${displayWeight(w.kg)} ${weightUnit()}</span>
+        <button class="delete-btn" onclick="deleteWeightHandler('${esc(w.date)}')" aria-label="Delete">✕</button>
+      </div>`).join('')}
+    </div>`;
+  }
+  content.innerHTML = `
+    <div class="modal-header">
+      <h2>Log Weight</h2>
+      <button class="close" onclick="closeWeightLogModal()">✕</button>
+    </div>
+    <div class="field">
+      <label>${todays ? 'Update today\'s weight' : 'Today\'s weight'} (${weightUnit()})</label>
+      <input type="number" inputmode="decimal" step="0.1" id="weight-input" value="${esc(prefill)}" placeholder="e.g. ${state.units === 'metric' ? '75.5' : '165.0'}" autofocus />
+    </div>
+    <div class="edit-actions">
+      <button class="btn" onclick="saveWeightLog()">${todays ? 'Update' : 'Save'}</button>
+      ${todays ? `<button class="btn danger" onclick="deleteWeightHandler('${todayDate()}'); closeWeightLogModal();">Delete today's</button>` : ''}
+    </div>
+    ${history}
+  `;
+  document.getElementById('weight-log-modal').classList.add('open');
+  setTimeout(() => document.getElementById('weight-input')?.focus(), 50);
+}
+function closeWeightLogModal() {
+  document.getElementById('weight-log-modal').classList.remove('open');
+}
+function saveWeightLog() {
+  const input = document.getElementById('weight-input');
+  if (!input) return;
+  const kg = parseWeight(input.value);
+  if (kg == null || kg <= 0) { alert('Enter a valid weight'); return; }
+  addOrUpdateWeight(kg);
+  save();
+  closeWeightLogModal();
+  if (typeof toast === 'function') toast(`⚖️ Logged ${displayWeight(kg)} ${weightUnit()}`);
+  renderToday();
+}
+function deleteWeightHandler(dateStr) {
+  if (!confirm(`Delete weight entry for ${formatDate(dateStr)}?`)) return;
+  deleteWeight(dateStr);
+  save();
+  openWeightLogModal();
+  renderToday();
+}
+
 function resetStateToDefaults() {
   state.units = 'metric';
   state.entries = [];
@@ -651,6 +776,7 @@ function resetStateToDefaults() {
   state.activeWorkout = null;
   state.unlockedBadges = {};
   state.weeklyGoal = 4;
+  state.weights = [];
 }
 
 function load() {
@@ -703,14 +829,17 @@ function load() {
   }
   if (!state.unlockedBadges) state.unlockedBadges = {};
   if (!state.weeklyGoal || state.weeklyGoal < 1) state.weeklyGoal = 4;
+  if (!Array.isArray(state.weights)) state.weights = [];
   migrateSaturdayPhysio();
+  migrateWeeks1And2PdfCardio();
 }
 function migrateSaturdayPhysio() {
-  // Replace untouched Saturday Walk+Jog days with Walk+Physio. Customized
-  // Saturdays (renamed title, or with extra sections/exercises) are preserved.
+  // Replace untouched Saturday Walk+Jog days (weeks 3+) with Walk+Physio.
+  // Customized Saturdays are preserved.
   if (!state.program) return;
   let migrated = 0;
-  state.program.forEach(week => {
+  state.program.forEach((week, wi) => {
+    if (wi < 2) return; // weeks 1-2 use the PDF RECOVERY_DAY, handled separately
     const sat = week.days && week.days[5];
     if (!sat) return;
     if (sat.title === 'Walk + Jog' &&
@@ -721,6 +850,37 @@ function migrateSaturdayPhysio() {
       migrated++;
     }
   });
+  if (migrated > 0) {
+    state.plan = state.program[state.currentWeek - 1].days;
+    save();
+  }
+}
+
+function migrateWeeks1And2PdfCardio() {
+  // For weeks 1-2 only: replace any leftover Walk/Metcon/Walk+Physio defaults
+  // with the PDF originals (Zone 2 / Z2+VO2 / Active Recovery). Customized
+  // days are preserved.
+  if (!state.program || state.program.length < 2) return;
+  const isDefaultWalk = d => d && d.title === 'Walk + Jog' && d.sections && d.sections.length === 1 && d.sections[0].exercises.length === 3;
+  const isDefaultMetcon = d => d && d.title === 'Metcon Circuit' && d.sections && d.sections.length === 1 && d.sections[0].exercises.length === 7;
+  const isDefaultSatPhysio = d => d && d.title === 'Walk + Physio' && d.sections && d.sections.length === 2;
+  let migrated = 0;
+  for (let wi = 0; wi <= 1 && wi < state.program.length; wi++) {
+    const week = state.program[wi];
+    if (!week || !week.days) continue;
+    if (isDefaultWalk(week.days[1])) {
+      week.days[1] = JSON.parse(JSON.stringify(ZONE2_DAY));
+      migrated++;
+    }
+    if (isDefaultMetcon(week.days[3])) {
+      week.days[3] = JSON.parse(JSON.stringify(Z2_VO2_DAY));
+      migrated++;
+    }
+    if (isDefaultSatPhysio(week.days[5])) {
+      week.days[5] = JSON.parse(JSON.stringify(RECOVERY_DAY));
+      migrated++;
+    }
+  }
   if (migrated > 0) {
     state.plan = state.program[state.currentWeek - 1].days;
     save();
@@ -937,6 +1097,7 @@ function renderToday() {
     <div class="program-phase">${esc(weekObj.label || '')}${weekObj.deload ? ' · DELOAD' : ''}</div>
   </div>`;
   html += renderStatsStrip();
+  html += renderWeightChip();
 
   const lastDate = lastWorkoutDate(true);
   if (lastDate && todays.length === 0) {
@@ -1018,6 +1179,20 @@ function renderStatsStrip() {
     </div>
   `;
 }
+function renderWeightChip() {
+  const todays = getWeightOnDate(todayDate());
+  const latest = getLatestWeight();
+  let label;
+  if (todays) {
+    label = `⚖️ Today: ${displayWeight(todays.kg)} ${weightUnit()}`;
+  } else if (latest) {
+    label = `⚖️ Log weight (last: ${displayWeight(latest.kg)} ${weightUnit()} on ${esc(formatDate(latest.date))})`;
+  } else {
+    label = `⚖️ Log weight`;
+  }
+  return `<button class="btn secondary weight-chip" onclick="openWeightLogModal()">${label}</button>`;
+}
+
 function openWeeklyGoalPrompt() {
   const next = prompt('How many workouts per week?', String(state.weeklyGoal || 4));
   const n = parseInt(next);
@@ -1582,7 +1757,7 @@ function renderProgress() {
   const view = document.getElementById('progress');
   const names = pastExerciseNames();
   if (names.length === 0) {
-    view.innerHTML = renderBadgesCard() + `<div class="empty">Log a few workouts to see progress.</div>`;
+    view.innerHTML = renderBadgesCard() + renderBodyWeightCard() + `<div class="empty">Log a few workouts to see progress.</div>`;
     return;
   }
 
@@ -1652,7 +1827,51 @@ function renderProgress() {
       <div class="chart" style="height: 140px;">${volChartSvg}</div>
       <p style="text-align:center; color: var(--muted); font-size: 12px; margin: 8px 0 0;">Total ${weightUnit()} lifted per week · last 8 weeks</p>
     </div>
+    ${renderBodyWeightCard()}
   `;
+}
+
+function renderBodyWeightCard() {
+  if (!state.weights || state.weights.length === 0) {
+    return `<div class="card">
+      <div class="card-header"><h3>Body Weight</h3></div>
+      <p style="text-align: center; color: var(--muted); font-size: 13px; margin: 12px 0;">No weight logged yet. Tap <b>⚖️ Log weight</b> on the Today tab to start tracking.</p>
+    </div>`;
+  }
+  const latest = getLatestWeight();
+  const sorted = [...state.weights].sort((a, b) => a.date.localeCompare(b.date));
+  const trend7 = getWeightTrend(7);
+  const trend30 = getWeightTrend(30);
+  const all = sorted.map(w => state.units === 'metric' ? w.kg : w.kg * KG_TO_LBS);
+  const minV = Math.min(...all);
+  const maxV = Math.max(...all);
+  const range = (maxV - minV) || 1;
+  const w = 300, h = 160, pad = 18;
+  const xs = sorted.map((_, i) => sorted.length === 1 ? w / 2 : pad + (w - 2 * pad) * i / (sorted.length - 1));
+  const ys = all.map(v => h - pad - (h - 2 * pad) * (v - minV) / range);
+  const points = sorted.map((_, i) => `${xs[i].toFixed(1)},${ys[i].toFixed(1)}`).join(' ');
+  const circles = sorted.map((_, i) => `<circle cx="${xs[i].toFixed(1)}" cy="${ys[i].toFixed(1)}" r="3" fill="#fbbf24"/>`).join('');
+  const grid = [0.25, 0.5, 0.75].map(p => `<line x1="0" y1="${(h*p).toFixed(0)}" x2="${w}" y2="${(h*p).toFixed(0)}" stroke="#334155" stroke-dasharray="3 3"/>`).join('');
+  const line = sorted.length === 1 ? '' : `<polyline fill="none" stroke="#fbbf24" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${points}"/>`;
+  const svg = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${grid}${line}${circles}</svg>`;
+
+  function trendLine(t, label) {
+    if (!t) return `<div class="stat"><div class="stat-value">—</div><div class="stat-label">${label}</div></div>`;
+    const dispDelta = state.units === 'metric' ? t.deltaKg : t.deltaKg * KG_TO_LBS;
+    const sign = dispDelta > 0 ? '+' : '';
+    const color = dispDelta === 0 ? 'var(--muted)' : (dispDelta < 0 ? 'var(--success)' : 'var(--warn)');
+    return `<div class="stat"><div class="stat-value" style="color: ${color};">${sign}${dispDelta.toFixed(1)}</div><div class="stat-label">${label}</div></div>`;
+  }
+
+  return `<div class="card">
+    <div class="card-header"><h3>Body Weight</h3><span class="pill">${sorted.length} entries</span></div>
+    <div class="chart">${svg}</div>
+    <div class="stats">
+      <div class="stat"><div class="stat-value">${displayWeight(latest.kg)}</div><div class="stat-label">Latest (${weightUnit()})</div></div>
+      ${trendLine(trend7, `7-day Δ (${weightUnit()})`)}
+      ${trendLine(trend30, `30-day Δ (${weightUnit()})`)}
+    </div>
+  </div>`;
 }
 
 function changeProgressExercise(name) {
